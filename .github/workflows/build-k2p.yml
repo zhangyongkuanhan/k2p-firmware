@@ -101,6 +101,26 @@ jobs:
       - name: 预下载源码包
         run: cd lede && make -j$(nproc) download
 
+      # ---------- host 工具单独先编，避免 world 并行期竞态 ----------
+      - name: 预编译 host tools
+        run: |
+          cd lede
+          set -o pipefail
+          make -j$(nproc) tools/compile 2>&1 | tee /tmp/build.log | tail -30
+          echo "HOST_TOOLS_OK"
+
+      - name: host tools 失败诊断
+        if: failure()
+        run: |
+          echo "########## dwarves 相关 ##########"
+          grep -n -B5 -A40 "dwarves" /tmp/build.log 2>/dev/null | tail -120 || echo "无 dwarves 记录"
+          echo
+          echo "########## 错误行 ##########"
+          grep -nE "error:|Error [0-9]|ERROR:|FAILED|No such file" /tmp/build.log 2>/dev/null | tail -60 || echo "无匹配"
+          echo
+          echo "########## 最后 150 行 ##########"
+          tail -150 /tmp/build.log 2>/dev/null || echo "无日志"
+
       # ---------- 完整编译：依赖顺序全部交给 buildroot 自己调度 ----------
       - name: 完整编译（V=s 全量日志落盘）
         run: |
