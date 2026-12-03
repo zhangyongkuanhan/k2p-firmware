@@ -131,22 +131,40 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      # ---------- 阶段三：完整编译 ----------
-      - name: 阶段三 完整编译
-        run: cd lede && make -j$(nproc)
+      # ---------- 阶段三：单编 mac80211，详细日志 ----------
+      - name: 阶段三 编译 mac80211（V=s 详细日志，含 toolchain）
+        run: |
+          cd lede
+          set -o pipefail
+          make -j$(nproc) package/kernel/mac80211/compile V=s 2>&1 | tee /tmp/mac.log | tail -40
 
       - name: 阶段三 失败诊断
         if: failure()
         run: |
+          echo "########## 错误行 ##########"
+          grep -nE "error:|Error [0-9]|undefined reference|No such file|FAILED|Patch failed|\.rej" /tmp/mac.log 2>/dev/null | tail -60 || echo "无匹配"
+          echo
+          echo "########## 最后 150 行 ##########"
+          tail -150 /tmp/mac.log 2>/dev/null || echo "无日志"
+          echo
+          echo "########## 日志大小 ##########"
+          ls -lh /tmp/mac.log 2>/dev/null || true
+
+      # ---------- 阶段四：完整编译 ----------
+      - name: 阶段四 完整编译
+        run: |
           cd lede
-          echo "########## 失败包定位 ##########"
-          for f in $(find logs -name "*.txt" 2>/dev/null); do
-            if grep -qiE "error|failed" "$f" 2>/dev/null; then
-              echo "===== $f ====="
-              tail -100 "$f"
-              echo
-            fi
-          done
+          set -o pipefail
+          make -j$(nproc) 2>&1 | tee /tmp/build.log | tail -40
+
+      - name: 阶段四 失败诊断
+        if: failure()
+        run: |
+          echo "########## 错误行 ##########"
+          grep -nE "error:|Error [0-9]|undefined reference|No such file|FAILED|Patch failed|\.rej" /tmp/build.log 2>/dev/null | tail -60 || echo "无匹配"
+          echo
+          echo "########## 最后 150 行 ##########"
+          tail -150 /tmp/build.log 2>/dev/null || echo "无日志"
 
       - name: 收集产物并校验体积
         run: |
