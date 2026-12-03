@@ -91,48 +91,61 @@ jobs:
       - name: 预下载源码包
         run: cd lede && make -j$(nproc) download
 
-      # ---------- 阶段一：先单独编 mac80211，失败立刻暴露真错误 ----------
-      - name: 阶段一 编译 mac80211（含 toolchain/kernel）
+      # ---------- 阶段一：只编 host tools + 打补丁，快速暴露问题 ----------
+      - name: 阶段一 编译 host tools（必须，world 才会自动做）
         run: |
           cd lede
           set -o pipefail
-          make -j$(nproc) package/kernel/mac80211/compile 2>&1 | tail -60
+          make -j$(nproc) tools/compile 2>&1 | tail -40
 
-      - name: 阶段一 失败诊断
+      - name: 阶段二 只应用 mac80211 补丁（prepare）
+        run: |
+          cd lede
+          set -o pipefail
+          make package/kernel/mac80211/prepare V=s 2>&1 | tail -200
+
+      - name: 诊断 输出所有失败日志
         if: failure()
         run: |
           cd lede
-          echo "########## mac80211 compile.txt 尾部 ##########"
-          tail -250 logs/package/kernel/mac80211/compile.txt 2>/dev/null || echo "日志文件不存在"
+          echo "########## logs 目录结构 ##########"
+          find logs -name "*.txt" 2>/dev/null | head -40
           echo
-          echo "########## 补丁失败摘要 ##########"
-          grep -nE "FAILED|Patch failed|rejects|\.rej" logs/package/kernel/mac80211/compile.txt 2>/dev/null | head -40 || echo "无补丁失败记录"
-          echo
-          echo "########## 编译错误摘要 ##########"
-          grep -nE "error:|Error [0-9]|undefined reference|No such file" logs/package/kernel/mac80211/compile.txt 2>/dev/null | head -40 || echo "无编译错误记录"
+          echo "########## 所有含错误的日志 ##########"
+          for f in $(find logs -name "*.txt" 2>/dev/null); do
+            if grep -qiE "error|failed" "$f" 2>/dev/null; then
+              echo "===== $f ====="
+              tail -80 "$f"
+              echo
+            fi
+          done
+          echo "########## 补丁失败汇总 ##########"
+          grep -rnE "FAILED|Patch failed|\.rej" logs/ 2>/dev/null | head -40
 
-      - name: 阶段一 日志留档
+      - name: 诊断 日志留档
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: mac80211-build-log
-          path: lede/logs/package/kernel/mac80211/
+          name: build-logs
+          path: lede/logs/
           retention-days: 14
           if-no-files-found: ignore
 
-      # ---------- 阶段二：完整编译 ----------
-      - name: 阶段二 完整编译
+      # ---------- 阶段三：完整编译 ----------
+      - name: 阶段三 完整编译
         run: cd lede && make -j$(nproc)
 
-      - name: 阶段二 失败诊断
+      - name: 阶段三 失败诊断
         if: failure()
         run: |
           cd lede
           echo "########## 失败包定位 ##########"
-          grep -rlnE "Error [0-9]|error:" logs/ 2>/dev/null | head -10
-          for f in $(grep -rlnE "Error [0-9]|error:" logs/ 2>/dev/null | head -3); do
-            echo "########## $f ##########"
-            tail -120 "$f"
+          for f in $(find logs -name "*.txt" 2>/dev/null); do
+            if grep -qiE "error|failed" "$f" 2>/dev/null; then
+              echo "===== $f ====="
+              tail -100 "$f"
+              echo
+            fi
           done
 
       - name: 收集产物并校验体积
