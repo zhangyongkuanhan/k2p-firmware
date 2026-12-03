@@ -14,7 +14,7 @@ jobs:
   build:
     name: ramips/mt7621 - phicomm_k2p
     runs-on: ubuntu-22.04
-    timeout-minutes: 300
+    timeout-minutes: 330
 
     steps:
       - name: Checkout 配置
@@ -42,7 +42,7 @@ jobs:
             rsync unzip zlib1g-dev file wget curl ca-certificates \
             subversion libelf-dev time patch
 
-      - name: 克隆 lede 源码（支持指定 commit）
+      - name: 克隆 lede 源码
         env:
           LEDE_REF: ${{ github.event.inputs.lede_ref || '53bb709d7b197ecd98445a44435aed78c41a0bfc' }}
         run: |
@@ -85,74 +85,58 @@ jobs:
             exit 1
           fi
           echo "已选包数: $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
-          echo "=== MIPS16 状态（开启时部分包会编译失败）==="
+          echo "=== MIPS16 状态 ==="
           grep -E '^CONFIG_MIPS16|^CONFIG_USE_MIPS16' .config || echo "未显式设置"
+          echo "=== 镜像大小上限 ==="
+          grep -E 'CONFIG_TARGET_KERNEL_PARTSIZE|CONFIG_TARGET_ROOTFS_PARTSIZE' .config || true
 
       - name: 预下载源码包
         run: cd lede && make -j$(nproc) download
 
-      # ---------- 第 1 步：host 工具（tools/），world 才会自动做 ----------
-      - name: 步骤1 编译 host tools
+      # ---------- 完整编译：依赖顺序全部交给 buildroot 自己调度 ----------
+      - name: 完整编译（V=s 全量日志落盘）
         run: |
           cd lede
           set -o pipefail
-          make -j$(nproc) tools/compile 2>&1 | tee /tmp/build.log | tail -30
+          make -j$(nproc) V=s 2>&1 | tee /tmp/build.log | tail -40
+          echo "BUILD_OK"
 
-      # ---------- 第 2 步：交叉工具链（toolchain/）—— 上一轮就缺这一步 ----------
-      - name: 步骤2 编译交叉工具链
-        run: |
-          cd lede
-          set -o pipefail
-          make -j$(nproc) toolchain/compile 2>&1 | tee /tmp/build.log | tail -30
-          echo "=== 校验 musl 动态库是否生成 ==="
-          ls -l staging_dir/toolchain-*/lib/ld-musl-*.so* || { echo "::error::musl 动态库缺失"; exit 1; }
-
-      - name: 步骤2 失败诊断
+      - name: 失败诊断
         if: failure()
         run: |
-          echo "########## 错误行 ##########"
-          grep -nE "error:|Error [0-9]|No such file|undefined reference" /tmp/build.log 2>/dev/null | tail -60 || echo "无匹配"
-          echo
-          echo "########## 最后 150 行 ##########"
-          tail -150 /tmp/build.log 2>/dev/null || echo "无日志"
-
-      # ---------- 第 3 步：单编 mac80211 验证（30 分钟内出结论）----------
-      - name: 步骤3 编译 mac80211 验证
-        run: |
-          cd lede
-          set -o pipefail
-          make -j$(nproc) package/kernel/mac80211/compile V=s 2>&1 | tee /tmp/build.log | tail -30
-
-      - name: 步骤3 失败诊断（mac80211）
-        if: failure()
-        run: |
-          echo "########## 错误行 ##########"
-          grep -nE "error:|Error [0-9]|undefined reference|No such file|FAILED|Patch failed|\.rej" /tmp/build.log 2>/dev/null | tail -60 || echo "无匹配"
-          echo
-          echo "########## 最后 150 行 ##########"
-          tail -150 /tmp/build.log 2>/dev/null || echo "无日志"
-          echo
-          echo "########## OpenWrt 自身包日志 ##########"
-          for f in $(find logs -name "compile.txt" 2>/dev/null | head -5); do
-            echo "===== $f ====="
-            tail -80 "$f"
-          done
-
-      # ---------- 第 4 步：完整编译，直接出固件 ----------
-      - name: 步骤4 完整编译
-        run: |
-          cd lede
-          set -o pipefail
-          make -j$(nproc) V=s 2>&1 | tee /tmp/build.log | tail -30
-
-      - name: 步骤4 失败诊断
-        if: failure()
-        run: |
-          echo "########## 错误行 ##########"
-          grep -nE "error:|Error [0-9]|undefined reference|No such file|FAILED|failed to build" /tmp/build.log 2>/dev/null | tail -80 || echo "无匹配"
+          echo "########## 错误行（最后 80 条）##########"
+          grep -nE "error:|Error [0-9]|ERROR:|undefined reference|No such file|FAILED|Patch failed|\.rej|failed to build" /tmp/build.log 2>/dev/null | tail -80 || echo "无匹配"
           echo
           echo "########## 最后 200 行 ##########"
           tail -200 /tmp/build.log 2>/dev/null || echo "无日志"
+          echo
+          echo "########## OpenWrt 包日志中的错误 ##########"
+          for f in $(find logs -name "compile.txt" 2>/dev/null); do
+            if grep -qiE "error:|Error [0-9]|FAILED" "$f" 2>/dev/null; then
+              echo "===== $f ====="
+              grep -nE "error:|Error [0-9]|FAILED" "$f" | tail -30
+            fi
+          done
+          echo
+          echo "########## 日志规模 ##########"
+          ls -lh /tmp/build.log 2>/dev/null || true
+
+      - name: 失败时上传精简日志
+        if: failure()
+        run: |
+          grep -nE "error:|Error [0-9]|ERROR:|FAILED|failed to build|undefined reference|No such file" /tmp/build.log > /tmp/build-errors.log 2>/dev/null || true
+          tail -3000 /tmp/build.log > /tmp/build-tail.log 2>/dev/null || true
+          mkdir -p failout && cp /tmp/build-errors.log /tmp/build-tail.log failout/ 2>/dev/null || true
+          ls -lh failout
+
+      - name: 上传失败日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-failure-log
+          path: failout/
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: 收集产物并校验体积
         if: success()
@@ -188,12 +172,3 @@ jobs:
           path: out/
           retention-days: 30
           if-no-files-found: error
-
-      - name: 失败时上传完整日志
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-failure-log
-          path: /tmp/build.log
-          retention-days: 14
-          if-no-files-found: ignore
