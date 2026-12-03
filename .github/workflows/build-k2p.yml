@@ -93,6 +93,16 @@ jobs:
             exit 1
           fi
           echo "已选包数: $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
+          echo "=== 冲突预检：同名文件互相覆盖的包对 ==="
+          echo "--- dnsmasq 系 ---"
+          grep -E '^CONFIG_PACKAGE_dnsmasq(-full)?=y' .config || echo "均未选"
+          echo "--- libustream 系 ---"
+          grep -E '^CONFIG_PACKAGE_libustream-(openssl|mbedtls)' .config || echo "均未选"
+          echo "--- wpad 系 ---"
+          grep -E '^CONFIG_PACKAGE_wpad' .config || echo "均未选"
+          if grep -q '^CONFIG_PACKAGE_dnsmasq=y' .config && grep -q '^CONFIG_PACKAGE_dnsmasq-full=y' .config; then
+            echo "::warning::dnsmasq 与 dnsmasq-full 同时选中，会冲突"
+          fi
           echo "=== MIPS16 状态 ==="
           grep -E '^CONFIG_MIPS16|^CONFIG_USE_MIPS16' .config || echo "未显式设置"
           echo "=== 镜像大小上限 ==="
