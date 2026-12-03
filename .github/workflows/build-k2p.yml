@@ -14,7 +14,7 @@ jobs:
   build:
     name: ramips/mt7621 - phicomm_k2p
     runs-on: ubuntu-22.04
-    timeout-minutes: 240
+    timeout-minutes: 300
 
     steps:
       - name: Checkout 配置
@@ -85,79 +85,45 @@ jobs:
             exit 1
           fi
           echo "已选包数: $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
-          echo "=== NSS 相关选项（mt7621 应为空）==="
-          grep -E 'MAC80211_NSS' .config || echo "无 NSS 选项，符合 mt7621 预期"
+          echo "=== MIPS16 状态（开启时部分包会编译失败）==="
+          grep -E '^CONFIG_MIPS16|^CONFIG_USE_MIPS16' .config || echo "未显式设置"
 
       - name: 预下载源码包
         run: cd lede && make -j$(nproc) download
 
-      # ---------- 阶段一：只编 host tools + 打补丁，快速暴露问题 ----------
-      - name: 阶段一 编译 host tools（必须，world 才会自动做）
+      # ---------- 第 1 步：host 工具（tools/），world 才会自动做 ----------
+      - name: 步骤1 编译 host tools
         run: |
           cd lede
           set -o pipefail
-          make -j$(nproc) tools/compile 2>&1 | tail -40
+          make -j$(nproc) tools/compile 2>&1 | tee /tmp/build.log | tail -30
 
-      - name: 阶段二 只应用 mac80211 补丁（prepare）
+      # ---------- 第 2 步：交叉工具链（toolchain/）—— 上一轮就缺这一步 ----------
+      - name: 步骤2 编译交叉工具链
         run: |
           cd lede
           set -o pipefail
-          make package/kernel/mac80211/prepare V=s 2>&1 | tail -200
+          make -j$(nproc) toolchain/compile 2>&1 | tee /tmp/build.log | tail -30
+          echo "=== 校验 musl 动态库是否生成 ==="
+          ls -l staging_dir/toolchain-*/lib/ld-musl-*.so* || { echo "::error::musl 动态库缺失"; exit 1; }
 
-      - name: 诊断 输出所有失败日志
-        if: failure()
-        run: |
-          cd lede
-          echo "########## logs 目录结构 ##########"
-          find logs -name "*.txt" 2>/dev/null | head -40
-          echo
-          echo "########## 所有含错误的日志 ##########"
-          for f in $(find logs -name "*.txt" 2>/dev/null); do
-            if grep -qiE "error|failed" "$f" 2>/dev/null; then
-              echo "===== $f ====="
-              tail -80 "$f"
-              echo
-            fi
-          done
-          echo "########## 补丁失败汇总 ##########"
-          grep -rnE "FAILED|Patch failed|\.rej" logs/ 2>/dev/null | head -40
-
-      - name: 诊断 日志留档
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs
-          path: lede/logs/
-          retention-days: 14
-          if-no-files-found: ignore
-
-      # ---------- 阶段三：单编 mac80211，详细日志 ----------
-      - name: 阶段三 编译 mac80211（V=s 详细日志，含 toolchain）
-        run: |
-          cd lede
-          set -o pipefail
-          make -j$(nproc) package/kernel/mac80211/compile V=s 2>&1 | tee /tmp/mac.log | tail -40
-
-      - name: 阶段三 失败诊断
+      - name: 步骤2 失败诊断
         if: failure()
         run: |
           echo "########## 错误行 ##########"
-          grep -nE "error:|Error [0-9]|undefined reference|No such file|FAILED|Patch failed|\.rej" /tmp/mac.log 2>/dev/null | tail -60 || echo "无匹配"
+          grep -nE "error:|Error [0-9]|No such file|undefined reference" /tmp/build.log 2>/dev/null | tail -60 || echo "无匹配"
           echo
           echo "########## 最后 150 行 ##########"
-          tail -150 /tmp/mac.log 2>/dev/null || echo "无日志"
-          echo
-          echo "########## 日志大小 ##########"
-          ls -lh /tmp/mac.log 2>/dev/null || true
+          tail -150 /tmp/build.log 2>/dev/null || echo "无日志"
 
-      # ---------- 阶段四：完整编译 ----------
-      - name: 阶段四 完整编译
+      # ---------- 第 3 步：单编 mac80211 验证（30 分钟内出结论）----------
+      - name: 步骤3 编译 mac80211 验证
         run: |
           cd lede
           set -o pipefail
-          make -j$(nproc) 2>&1 | tee /tmp/build.log | tail -40
+          make -j$(nproc) package/kernel/mac80211/compile V=s 2>&1 | tee /tmp/build.log | tail -30
 
-      - name: 阶段四 失败诊断
+      - name: 步骤3 失败诊断（mac80211）
         if: failure()
         run: |
           echo "########## 错误行 ##########"
@@ -165,8 +131,31 @@ jobs:
           echo
           echo "########## 最后 150 行 ##########"
           tail -150 /tmp/build.log 2>/dev/null || echo "无日志"
+          echo
+          echo "########## OpenWrt 自身包日志 ##########"
+          for f in $(find logs -name "compile.txt" 2>/dev/null | head -5); do
+            echo "===== $f ====="
+            tail -80 "$f"
+          done
+
+      # ---------- 第 4 步：完整编译，直接出固件 ----------
+      - name: 步骤4 完整编译
+        run: |
+          cd lede
+          set -o pipefail
+          make -j$(nproc) V=s 2>&1 | tee /tmp/build.log | tail -30
+
+      - name: 步骤4 失败诊断
+        if: failure()
+        run: |
+          echo "########## 错误行 ##########"
+          grep -nE "error:|Error [0-9]|undefined reference|No such file|FAILED|failed to build" /tmp/build.log 2>/dev/null | tail -80 || echo "无匹配"
+          echo
+          echo "########## 最后 200 行 ##########"
+          tail -200 /tmp/build.log 2>/dev/null || echo "无日志"
 
       - name: 收集产物并校验体积
+        if: success()
         run: |
           mkdir -p out
           find lede/bin/targets/ramips/mt7621 -maxdepth 1 -type f \
@@ -192,9 +181,19 @@ jobs:
           echo "体积合规"
 
       - name: 上传固件
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: k2p-firmware
           path: out/
           retention-days: 30
           if-no-files-found: error
+
+      - name: 失败时上传完整日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-failure-log
+          path: /tmp/build.log
+          retention-days: 14
+          if-no-files-found: ignore
