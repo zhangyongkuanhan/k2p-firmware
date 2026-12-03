@@ -6,7 +6,7 @@ on:
       lede_ref:
         description: 'coolsnowwolf/lede 的分支、tag 或完整 commit SHA'
         required: false
-        default: '53bb709d7b197ecd98445a44435aed78c41a0bfc'
+        default: 'cd2addbfd6380b053f1f0e7d0371bd8b644e1f08'
   push:
     branches: [ main, master ]
 
@@ -44,7 +44,7 @@ jobs:
 
       - name: 克隆 lede 源码
         env:
-          LEDE_REF: ${{ github.event.inputs.lede_ref || '53bb709d7b197ecd98445a44435aed78c41a0bfc' }}
+          LEDE_REF: ${{ github.event.inputs.lede_ref || 'cd2addbfd6380b053f1f0e7d0371bd8b644e1f08' }}
         run: |
           mkdir -p lede && cd lede
           git init -q
@@ -63,6 +63,14 @@ jobs:
           grep -E '^KERNEL_PATCHVER' target/linux/ramips/Makefile || true
           echo "=== mac80211 版本 ==="
           grep -E 'PKG_VERSION|PKG_SOURCE_VERSION' package/kernel/mac80211/Makefile | head -5 || true
+          echo "=== 关键修复校验：netns WEXT flush 补丁 ==="
+          P=package/kernel/mac80211/patches-common/100-cfg80211-handle-netns-scoped-wext-flush.patch
+          if [ -f "$P" ]; then
+            echo "OK: 修复补丁存在 ($(wc -l < "$P") 行)"
+          else
+            echo "::error::缺少 netns WEXT flush 修复补丁，内核 6.18.66 下 mac80211 必然编译失败"
+            exit 1
+          fi
 
       - name: 更新 feeds
         run: |
