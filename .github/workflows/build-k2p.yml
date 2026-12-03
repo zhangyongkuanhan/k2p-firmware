@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       lede_ref:
-        description: 'coolsnowwolf/lede 的分支、tag 或 commit SHA'
+        description: 'coolsnowwolf/lede 的分支、tag 或完整 commit SHA'
         required: false
-        default: '53bb709d7b'
+        default: '53bb709d7b197ecd98445a44435aed78c41a0bfc'
   push:
     branches: [ main, master ]
 
@@ -44,12 +44,17 @@ jobs:
 
       - name: 克隆 lede 源码（支持指定 commit）
         env:
-          LEDE_REF: ${{ github.event.inputs.lede_ref || '53bb709d7b' }}
+          LEDE_REF: ${{ github.event.inputs.lede_ref || '53bb709d7b197ecd98445a44435aed78c41a0bfc' }}
         run: |
           mkdir -p lede && cd lede
           git init -q
           git remote add origin https://github.com/coolsnowwolf/lede.git
-          git fetch --depth=1 -q origin "${LEDE_REF}"
+          if git fetch --depth=1 -q origin "${LEDE_REF}"; then
+            echo "fetched ref: ${LEDE_REF}"
+          else
+            echo "指定 ref 拉取失败，回退到默认分支 HEAD"
+            git fetch --depth=1 -q origin HEAD
+          fi
           git checkout -q FETCH_HEAD
           echo "=== 源码版本 ==="
           git rev-parse HEAD
