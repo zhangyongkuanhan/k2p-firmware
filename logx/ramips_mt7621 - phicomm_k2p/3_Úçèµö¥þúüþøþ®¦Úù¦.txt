@@ -1,0 +1,384 @@
+﻿2026-12-03T01:34:00.3272290Z ##[group]Run jlumbroso/free-disk-space@main
+2026-12-03T01:34:00.3273593Z with:
+2026-12-03T01:34:00.3274437Z   tool-cache: true
+2026-12-03T01:34:00.3275561Z   android: true
+2026-12-03T01:34:00.3276814Z   dotnet: true
+2026-12-03T01:34:00.3277728Z   haskell: true
+2026-12-03T01:34:00.3278657Z   large-packages: false
+2026-12-03T01:34:00.3279954Z   docker-images: true
+2026-12-03T01:34:00.3280927Z   swap-storage: true
+2026-12-03T01:34:00.3281897Z   preinstalled-runtimes: false
+2026-12-03T01:34:00.3282951Z ##[endgroup]
+2026-12-03T01:34:00.3357749Z ##[start-action display=Run # ======;id=__jlumbroso_free-disk-space.__run]
+2026-12-03T01:34:00.3421084Z ##[group]Run # ======
+2026-12-03T01:34:00.3422755Z [36;1m[0m
+2026-12-03T01:34:00.3423568Z [36;1m# ======[0m
+2026-12-03T01:34:00.3424425Z [36;1m# MACROS[0m
+2026-12-03T01:34:00.3425273Z [36;1m# ======[0m
+2026-12-03T01:34:00.3426115Z [36;1m[0m
+2026-12-03T01:34:00.3427341Z [36;1m# macro to print a line of equals[0m
+2026-12-03T01:34:00.3428526Z [36;1m# (silly but works)[0m
+2026-12-03T01:34:00.3429640Z [36;1mprintSeparationLine() {[0m
+2026-12-03T01:34:00.3430703Z [36;1m  str=${1:=}[0m
+2026-12-03T01:34:00.3431613Z [36;1m  num=${2:-80}[0m
+2026-12-03T01:34:00.3432544Z [36;1m  counter=1[0m
+2026-12-03T01:34:00.3433464Z [36;1m  output=""[0m
+2026-12-03T01:34:00.3434421Z [36;1m  while [ $counter -le $num ][0m
+2026-12-03T01:34:00.3435509Z [36;1m  do[0m
+2026-12-03T01:34:00.3436502Z [36;1m     output="${output}${str}"[0m
+2026-12-03T01:34:00.3437643Z [36;1m     counter=$((counter+1))[0m
+2026-12-03T01:34:00.3438688Z [36;1m  done[0m
+2026-12-03T01:34:00.3439567Z [36;1m  echo "${output}"[0m
+2026-12-03T01:34:00.3440524Z [36;1m}[0m
+2026-12-03T01:34:00.3441311Z [36;1m[0m
+2026-12-03T01:34:00.3442206Z [36;1m# macro to compute available space[0m
+2026-12-03T01:34:00.3443641Z [36;1m# REF: https://unix.stackexchange.com/a/42049/60849[0m
+2026-12-03T01:34:00.3445211Z [36;1m# REF: https://stackoverflow.com/a/450821/408734[0m
+2026-12-03T01:34:00.3447348Z [36;1mgetAvailableSpace() { echo $(df -a $1 | awk 'NR > 1 {avail+=$4} END {print avail}'); }[0m
+2026-12-03T01:34:00.3449086Z [36;1m[0m
+2026-12-03T01:34:00.3450216Z [36;1m# macro to make Kb human readable (assume the input is Kb)[0m
+2026-12-03T01:34:00.3451882Z [36;1m# REF: https://unix.stackexchange.com/a/44087/60849[0m
+2026-12-03T01:34:00.3453787Z [36;1mformatByteCount() { echo $(numfmt --to=iec-i --suffix=B --padding=7 $1'000'); }[0m
+2026-12-03T01:34:00.3455476Z [36;1m[0m
+2026-12-03T01:34:00.3456611Z [36;1m# macro to output saved space[0m
+2026-12-03T01:34:00.3457858Z [36;1mprintSavedSpace() {[0m
+2026-12-03T01:34:00.3458921Z [36;1m  saved=${1}[0m
+2026-12-03T01:34:00.3459836Z [36;1m  title=${2:-}[0m
+2026-12-03T01:34:00.3460741Z [36;1m[0m
+2026-12-03T01:34:00.3461508Z [36;1m  echo ""[0m
+2026-12-03T01:34:00.3462432Z [36;1m  printSeparationLine '*' 80[0m
+2026-12-03T01:34:00.3463572Z [36;1m  if [ ! -z "${title}" ]; then[0m
+2026-12-03T01:34:00.3464884Z [36;1m    echo "=> ${title}: Saved $(formatByteCount $saved)"[0m
+2026-12-03T01:34:00.3466571Z [36;1m  else[0m
+2026-12-03T01:34:00.3467611Z [36;1m    echo "=> Saved $(formatByteCount $saved)"[0m
+2026-12-03T01:34:00.3468831Z [36;1m  fi[0m
+2026-12-03T01:34:00.3469736Z [36;1m  printSeparationLine '*' 80[0m
+2026-12-03T01:34:00.3470832Z [36;1m  echo ""[0m
+2026-12-03T01:34:00.3471677Z [36;1m}[0m
+2026-12-03T01:34:00.3472472Z [36;1m[0m
+2026-12-03T01:34:00.3473472Z [36;1m# macro to print output of dh with caption[0m
+2026-12-03T01:34:00.3474706Z [36;1mprintDH() {[0m
+2026-12-03T01:34:00.3475816Z [36;1m  caption=${1:-}[0m
+2026-12-03T01:34:00.3476933Z [36;1m[0m
+2026-12-03T01:34:00.3477800Z [36;1m  printSeparationLine '=' 80[0m
+2026-12-03T01:34:00.3478925Z [36;1m  echo "${caption}"[0m
+2026-12-03T01:34:00.3479912Z [36;1m  echo ""[0m
+2026-12-03T01:34:00.3480833Z [36;1m  echo "$ dh -h /"[0m
+2026-12-03T01:34:00.3481829Z [36;1m  echo ""[0m
+2026-12-03T01:34:00.3482702Z [36;1m  df -h /[0m
+2026-12-03T01:34:00.3483605Z [36;1m  echo "$ dh -a /"[0m
+2026-12-03T01:34:00.3484884Z [36;1m  echo ""[0m
+2026-12-03T01:34:00.3485774Z [36;1m  df -a /[0m
+2026-12-03T01:34:00.3487296Z [36;1m  echo "$ dh -a"[0m
+2026-12-03T01:34:00.3488832Z [36;1m  echo ""[0m
+2026-12-03T01:34:00.3489720Z [36;1m  df -a[0m
+2026-12-03T01:34:00.3490714Z [36;1m  printSeparationLine '=' 80[0m
+2026-12-03T01:34:00.3492026Z [36;1m}[0m
+2026-12-03T01:34:00.3493010Z [36;1m[0m
+2026-12-03T01:34:00.3493802Z [36;1m[0m
+2026-12-03T01:34:00.3494590Z [36;1m[0m
+2026-12-03T01:34:00.3495382Z [36;1m# ======[0m
+2026-12-03T01:34:00.3496444Z [36;1m# SCRIPT[0m
+2026-12-03T01:34:00.3497329Z [36;1m# ======[0m
+2026-12-03T01:34:00.3498163Z [36;1m[0m
+2026-12-03T01:34:00.3499083Z [36;1m# Display initial disk space stats[0m
+2026-12-03T01:34:00.3500374Z [36;1m[0m
+2026-12-03T01:34:00.3501596Z [36;1mAVAILABLE_INITIAL=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3503100Z [36;1mAVAILABLE_ROOT_INITIAL=$(getAvailableSpace '/')[0m
+2026-12-03T01:34:00.3504412Z [36;1m[0m
+2026-12-03T01:34:00.3505317Z [36;1mprintDH "BEFORE CLEAN-UP:"[0m
+2026-12-03T01:34:00.3506688Z [36;1mecho ""[0m
+2026-12-03T01:34:00.3507566Z [36;1m[0m
+2026-12-03T01:34:00.3508366Z [36;1m[0m
+2026-12-03T01:34:00.3509243Z [36;1m# Option: Remove Android library[0m
+2026-12-03T01:34:00.3510354Z [36;1m[0m
+2026-12-03T01:34:00.3511229Z [36;1mif [[ "$ANDROID" == 'true' ]]; then[0m
+2026-12-03T01:34:00.3512450Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3513565Z [36;1m  [0m
+2026-12-03T01:34:00.3514543Z [36;1m  sudo rm -rf /usr/local/lib/android || true[0m
+2026-12-03T01:34:00.3515761Z [36;1m[0m
+2026-12-03T01:34:00.3516943Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3518100Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-03T01:34:00.3519333Z [36;1m  printSavedSpace $SAVED "Android library"[0m
+2026-12-03T01:34:00.3520555Z [36;1mfi[0m
+2026-12-03T01:34:00.3521354Z [36;1m[0m
+2026-12-03T01:34:00.3522199Z [36;1m# Option: Remove .NET runtime[0m
+2026-12-03T01:34:00.3523281Z [36;1m[0m
+2026-12-03T01:34:00.3524154Z [36;1mif [[ "$DOTNET" == 'true' ]]; then[0m
+2026-12-03T01:34:00.3525358Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3526739Z [36;1m[0m
+2026-12-03T01:34:00.3528188Z [36;1m  # https://github.community/t/bigger-github-hosted-runners-disk-space/17267/11[0m
+2026-12-03T01:34:00.3530073Z [36;1m  sudo rm -rf /usr/share/dotnet || true[0m
+2026-12-03T01:34:00.3531257Z [36;1m  [0m
+2026-12-03T01:34:00.3532128Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3533268Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-03T01:34:00.3534452Z [36;1m  printSavedSpace $SAVED ".NET runtime"[0m
+2026-12-03T01:34:00.3535635Z [36;1mfi[0m
+2026-12-03T01:34:00.3536665Z [36;1m[0m
+2026-12-03T01:34:00.3537543Z [36;1m# Option: Remove Haskell runtime[0m
+2026-12-03T01:34:00.3538654Z [36;1m[0m
+2026-12-03T01:34:00.3539533Z [36;1mif [[ "$HASKELL" == 'true' ]]; then[0m
+2026-12-03T01:34:00.3540770Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3541865Z [36;1m[0m
+2026-12-03T01:34:00.3542733Z [36;1m  sudo rm -rf /opt/ghc || true[0m
+2026-12-03T01:34:00.3543972Z [36;1m  sudo rm -rf /usr/local/.ghcup || true[0m
+2026-12-03T01:34:00.3545156Z [36;1m  [0m
+2026-12-03T01:34:00.3546033Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3547516Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-03T01:34:00.3548745Z [36;1m  printSavedSpace $SAVED "Haskell runtime"[0m
+2026-12-03T01:34:00.3549952Z [36;1mfi[0m
+2026-12-03T01:34:00.3550743Z [36;1m[0m
+2026-12-03T01:34:00.3551601Z [36;1m# Option: Remove large packages[0m
+2026-12-03T01:34:00.3553498Z [36;1m# REF: https://github.com/apache/flink/blob/master/tools/azure-pipelines/free_disk_space.sh[0m
+2026-12-03T01:34:00.3555352Z [36;1m[0m
+2026-12-03T01:34:00.3556469Z [36;1mif [[ "$LARGE_PACKAGES" == 'true' ]]; then[0m
+2026-12-03T01:34:00.3557768Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3558856Z [36;1m[0m
+2026-12-03T01:34:00.3560146Z [36;1m  # PRECEDENCE: a specific subject-toggle outranks this general category.[0m
+2026-12-03T01:34:00.3562385Z [36;1m  # Setting `dotnet: false` keeps .NET everywhere, including the apt[0m
+2026-12-03T01:34:00.3564234Z [36;1m  # packages this block would otherwise sweep up.[0m
+2026-12-03T01:34:00.3565540Z [36;1m  #[0m
+2026-12-03T01:34:00.3566996Z [36;1m  # Reported by @gmij in #6 (2023), again by @ashleney in #33 (2024), and[0m
+2026-12-03T01:34:00.3568774Z [36;1m  # diagnosed with a workaround by @ax3l in #33 (2025).[0m
+2026-12-03T01:34:00.3570339Z [36;1m  #[0m
+2026-12-03T01:34:00.3571611Z [36;1m  # The policy is explicit; this applies it to .NET. A future subject[0m
+2026-12-03T01:34:00.3573623Z [36;1m  # option must add and test its own exemption here — there is no general[0m
+2026-12-03T01:34:00.3575358Z [36;1m  # mechanism that does it automatically.[0m
+2026-12-03T01:34:00.3576901Z [36;1m  if [[ "$DOTNET" == 'true' ]]; then[0m
+2026-12-03T01:34:00.3579621Z [36;1m    sudo apt-get remove -y '^aspnetcore-.*' || echo "::warning::The command [sudo apt-get remove -y '^aspnetcore-.*'] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3584036Z [36;1m    sudo apt-get remove -y '^dotnet-.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y '^dotnet-.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3587108Z [36;1m  else[0m
+2026-12-03T01:34:00.3588851Z [36;1m    echo "::notice::dotnet: false — .NET packages exempted from large-packages (dotnet-*, aspnetcore-*)."[0m
+2026-12-03T01:34:00.3590821Z [36;1m  fi[0m
+2026-12-03T01:34:00.3591637Z [36;1m[0m
+2026-12-03T01:34:00.3594135Z [36;1m  sudo apt-get remove -y '^llvm-.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y '^llvm-.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3598755Z [36;1m  sudo apt-get remove -y 'php.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y 'php.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3603286Z [36;1m  sudo apt-get remove -y '^mongodb-.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y '^mongodb-.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3608058Z [36;1m  sudo apt-get remove -y '^mysql-.*' --fix-missing || echo "::warning::The command [sudo apt-get remove -y '^mysql-.*' --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3614440Z [36;1m  sudo apt-get remove -y azure-cli google-chrome-stable firefox powershell mono-devel libgl1-mesa-dri --fix-missing || echo "::warning::The command [sudo apt-get remove -y azure-cli google-chrome-stable firefox powershell mono-devel libgl1-mesa-dri --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3621221Z [36;1m  sudo apt-get remove -y google-cloud-sdk --fix-missing || echo "::debug::The command [sudo apt-get remove -y google-cloud-sdk --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3627621Z [36;1m  sudo apt-get remove -y google-cloud-cli --fix-missing || echo "::debug::The command [sudo apt-get remove -y google-cloud-cli --fix-missing] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3633452Z [36;1m  sudo apt-get autoremove -y || echo "::warning::The command [sudo apt-get autoremove -y] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3637619Z [36;1m  sudo apt-get clean || echo "::warning::The command [sudo apt-get clean] failed to complete successfully. Proceeding..."[0m
+2026-12-03T01:34:00.3639755Z [36;1m[0m
+2026-12-03T01:34:00.3640609Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3641767Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-03T01:34:00.3643023Z [36;1m  printSavedSpace $SAVED "Large misc. packages"[0m
+2026-12-03T01:34:00.3644306Z [36;1mfi[0m
+2026-12-03T01:34:00.3645099Z [36;1m[0m
+2026-12-03T01:34:00.3645950Z [36;1m# Option: Remove Docker images[0m
+2026-12-03T01:34:00.3647504Z [36;1m[0m
+2026-12-03T01:34:00.3648410Z [36;1mif [[ "$DOCKER_IMAGES" == 'true' ]]; then[0m
+2026-12-03T01:34:00.3649662Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3651324Z [36;1m[0m
+2026-12-03T01:34:00.3652472Z [36;1m  sudo docker image prune --all --force || true[0m
+2026-12-03T01:34:00.3653854Z [36;1m[0m
+2026-12-03T01:34:00.3655061Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3656579Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-03T01:34:00.3657791Z [36;1m  printSavedSpace $SAVED "Docker images"[0m
+2026-12-03T01:34:00.3659186Z [36;1mfi[0m
+2026-12-03T01:34:00.3660315Z [36;1m[0m
+2026-12-03T01:34:00.3661398Z [36;1m# Option: Remove tool cache[0m
+2026-12-03T01:34:00.3663240Z [36;1m# REF: https://github.com/actions/virtual-environments/issues/2875#issuecomment-1163392159[0m
+2026-12-03T01:34:00.3665076Z [36;1m[0m
+2026-12-03T01:34:00.3666567Z [36;1m# `tool-cache` was renamed `preinstalled-runtimes` in v2.0.0. The old[0m
+2026-12-03T01:34:00.3668720Z [36;1m# input is still honoured so no existing workflow breaks; either one[0m
+2026-12-03T01:34:00.3670749Z [36;1m# being true removes the directory. The warning fires only when someone[0m
+2026-12-03T01:34:00.3672765Z [36;1m# actually relies on the old name — an expected-absence stays quiet,[0m
+2026-12-03T01:34:00.3674524Z [36;1m# per the severity convention in docs/adr/0004.[0m
+2026-12-03T01:34:00.3675880Z [36;1mif [[ "$TOOL_CACHE" == 'true' ]]; then[0m
+2026-12-03T01:34:00.3679123Z [36;1m  echo "::warning::The 'tool-cache' input is deprecated; it was renamed to 'preinstalled-runtimes'. It still works and will keep working until v3.0.0 — please rename it when convenient."[0m
+2026-12-03T01:34:00.3682034Z [36;1mfi[0m
+2026-12-03T01:34:00.3682831Z [36;1m[0m
+2026-12-03T01:34:00.3684114Z [36;1mif [[ "$PREINSTALLED_RUNTIMES" == 'true' || "$TOOL_CACHE" == 'true' ]]; then[0m
+2026-12-03T01:34:00.3685761Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3687089Z [36;1m[0m
+2026-12-03T01:34:00.3688099Z [36;1m  sudo rm -rf "$AGENT_TOOLSDIRECTORY" || true[0m
+2026-12-03T01:34:00.3689316Z [36;1m[0m
+2026-12-03T01:34:00.3690168Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3691322Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-03T01:34:00.3692606Z [36;1m  printSavedSpace $SAVED "Pre-installed runtimes"[0m
+2026-12-03T01:34:00.3693919Z [36;1mfi[0m
+2026-12-03T01:34:00.3694709Z [36;1m[0m
+2026-12-03T01:34:00.3695557Z [36;1m# Option: Remove Swap storage[0m
+2026-12-03T01:34:00.3696899Z [36;1m[0m
+2026-12-03T01:34:00.3697804Z [36;1mif [[ "$SWAP_STORAGE" == 'true' ]]; then[0m
+2026-12-03T01:34:00.3699040Z [36;1m  BEFORE=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3700121Z [36;1m[0m
+2026-12-03T01:34:00.3700952Z [36;1m  sudo swapoff -a || true[0m
+2026-12-03T01:34:00.3702095Z [36;1m  sudo rm -f /mnt/swapfile || true[0m
+2026-12-03T01:34:00.3703235Z [36;1m  free -h[0m
+2026-12-03T01:34:00.3704086Z [36;1m  [0m
+2026-12-03T01:34:00.3704949Z [36;1m  AFTER=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3706079Z [36;1m  SAVED=$((AFTER-BEFORE))[0m
+2026-12-03T01:34:00.3707490Z [36;1m  printSavedSpace $SAVED "Swap storage"[0m
+2026-12-03T01:34:00.3708683Z [36;1mfi[0m
+2026-12-03T01:34:00.3709470Z [36;1m[0m
+2026-12-03T01:34:00.3710257Z [36;1m[0m
+2026-12-03T01:34:00.3711033Z [36;1m[0m
+2026-12-03T01:34:00.3711922Z [36;1m# Output saved space statistic[0m
+2026-12-03T01:34:00.3713027Z [36;1m[0m
+2026-12-03T01:34:00.3713917Z [36;1mAVAILABLE_END=$(getAvailableSpace)[0m
+2026-12-03T01:34:00.3715250Z [36;1mAVAILABLE_ROOT_END=$(getAvailableSpace '/')[0m
+2026-12-03T01:34:00.3716661Z [36;1m[0m
+2026-12-03T01:34:00.3717458Z [36;1mecho ""[0m
+2026-12-03T01:34:00.3718356Z [36;1mprintDH "AFTER CLEAN-UP:"[0m
+2026-12-03T01:34:00.3719405Z [36;1m[0m
+2026-12-03T01:34:00.3720187Z [36;1mecho ""[0m
+2026-12-03T01:34:00.3721032Z [36;1mecho ""[0m
+2026-12-03T01:34:00.3721851Z [36;1m[0m
+2026-12-03T01:34:00.3722672Z [36;1mecho "/dev/root:"[0m
+2026-12-03T01:34:00.3724065Z [36;1mprintSavedSpace $((AVAILABLE_ROOT_END - AVAILABLE_ROOT_INITIAL))[0m
+2026-12-03T01:34:00.3725835Z [36;1mecho "overall:"[0m
+2026-12-03T01:34:00.3727329Z [36;1mprintSavedSpace $((AVAILABLE_END - AVAILABLE_INITIAL))[0m
+2026-12-03T01:34:00.4153682Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T01:34:00.4155539Z env:
+2026-12-03T01:34:00.4156826Z   ANDROID: true
+2026-12-03T01:34:00.4157870Z   DOTNET: true
+2026-12-03T01:34:00.4158880Z   HASKELL: true
+2026-12-03T01:34:00.4159922Z   LARGE_PACKAGES: false
+2026-12-03T01:34:00.4161059Z   DOCKER_IMAGES: true
+2026-12-03T01:34:00.4162224Z   PREINSTALLED_RUNTIMES: false
+2026-12-03T01:34:00.4163454Z   TOOL_CACHE: true
+2026-12-03T01:34:00.4164506Z   SWAP_STORAGE: true
+2026-12-03T01:34:00.4165339Z ##[endgroup]
+2026-12-03T01:34:00.4486980Z ================================================================================
+2026-12-03T01:34:00.4489155Z BEFORE CLEAN-UP:
+2026-12-03T01:34:00.4489771Z 
+2026-12-03T01:34:00.4490199Z $ dh -h /
+2026-12-03T01:34:00.4490702Z 
+2026-12-03T01:34:00.4499080Z Filesystem      Size  Used Avail Use% Mounted on
+2026-12-03T01:34:00.4500839Z /dev/root       146G   60G   87G  41% /
+2026-12-03T01:34:00.4502780Z $ dh -a /
+2026-12-03T01:34:00.4503285Z 
+2026-12-03T01:34:00.4513695Z Filesystem     1K-blocks     Used Available Use% Mounted on
+2026-12-03T01:34:00.4515869Z /dev/root      152243760 61943508  90283868  41% /
+2026-12-03T01:34:00.4517835Z $ dh -a
+2026-12-03T01:34:00.4518323Z 
+2026-12-03T01:34:00.4533661Z Filesystem     1K-blocks     Used Available Use% Mounted on
+2026-12-03T01:34:00.4535676Z /dev/root      152243760 61943508  90283868  41% /
+2026-12-03T01:34:00.4537337Z devtmpfs         8172636        0   8172636   0% /dev
+2026-12-03T01:34:00.4538696Z proc                   0        0         0    - /proc
+2026-12-03T01:34:00.4540012Z sysfs                  0        0         0    - /sys
+2026-12-03T01:34:00.4541792Z securityfs             0        0         0    - /sys/kernel/security
+2026-12-03T01:34:00.4543370Z tmpfs            8186212      172   8186040   1% /dev/shm
+2026-12-03T01:34:00.4544803Z devpts                 0        0         0    - /dev/pts
+2026-12-03T01:34:00.4546101Z tmpfs            3274488     1024   3273464   1% /run
+2026-12-03T01:34:00.4547609Z tmpfs               5120        0      5120   0% /run/lock
+2026-12-03T01:34:00.4548979Z cgroup2                0        0         0    - /sys/fs/cgroup
+2026-12-03T01:34:00.4550951Z pstore                 0        0         0    - /sys/fs/pstore
+2026-12-03T01:34:00.4553588Z efivarfs          131072       34    131034   1% /sys/firmware/efi/efivars
+2026-12-03T01:34:00.4556124Z bpf                    0        0         0    - /sys/fs/bpf
+2026-12-03T01:34:00.4558936Z systemd-1              -        -         -    - /proc/sys/fs/binfmt_misc
+2026-12-03T01:34:00.4561596Z hugetlbfs              0        0         0    - /dev/hugepages
+2026-12-03T01:34:00.4564058Z mqueue                 0        0         0    - /dev/mqueue
+2026-12-03T01:34:00.4566628Z debugfs                0        0         0    - /sys/kernel/debug
+2026-12-03T01:34:00.4569218Z tracefs                0        0         0    - /sys/kernel/tracing
+2026-12-03T01:34:00.4571830Z fusectl                0        0         0    - /sys/fs/fuse/connections
+2026-12-03T01:34:00.4574465Z configfs               0        0         0    - /sys/kernel/config
+2026-12-03T01:34:00.4577374Z ramfs                  0        0         0    - /run/credentials/systemd-sysusers.service
+2026-12-03T01:34:00.4579328Z /dev/loop0         75904    75904         0 100% /snap/core22/3129
+2026-12-03T01:34:00.4580832Z /dev/loop1        119424   119424         0 100% /snap/lxd/41283
+2026-12-03T01:34:00.4582300Z /dev/loop2         33408    33408         0 100% /snap/snapd/28332
+2026-12-03T01:34:00.4583717Z /dev/sda15        106832     6194    100638   6% /boot/efi
+2026-12-03T01:34:00.4585144Z binfmt_misc            0        0         0    - /proc/sys/fs/binfmt_misc
+2026-12-03T01:34:00.4586902Z tmpfs            3274488     1024   3273464   1% /run/snapd/ns
+2026-12-03T01:34:00.4588586Z tmpfs            1637240       12   1637228   1% /run/user/1001
+2026-12-03T01:34:00.4589980Z nsfs                   0        0         0    - /run/snapd/ns/lxd.mnt
+2026-12-03T01:34:00.4591523Z ================================================================================
+2026-12-03T01:34:00.4592399Z 
+2026-12-03T01:35:14.4377141Z 
+2026-12-03T01:35:14.4385227Z ********************************************************************************
+2026-12-03T01:35:14.4449961Z => Android library: Saved 11GiB
+2026-12-03T01:35:14.4456950Z ********************************************************************************
+2026-12-03T01:35:14.4457439Z 
+2026-12-03T01:35:29.6064228Z 
+2026-12-03T01:35:29.6071208Z ********************************************************************************
+2026-12-03T01:35:29.6090719Z => .NET runtime: Saved 6.2GiB
+2026-12-03T01:35:29.6097894Z ********************************************************************************
+2026-12-03T01:35:29.6098360Z 
+2026-12-03T01:35:31.9923124Z 
+2026-12-03T01:35:31.9929896Z ********************************************************************************
+2026-12-03T01:35:31.9950248Z => Haskell runtime: Saved 3.6GiB
+2026-12-03T01:35:31.9956972Z ********************************************************************************
+2026-12-03T01:35:31.9957496Z 
+2026-12-03T01:35:32.9601861Z Total reclaimed space: 0B
+2026-12-03T01:35:32.9666128Z 
+2026-12-03T01:35:32.9673338Z ********************************************************************************
+2026-12-03T01:35:32.9693777Z => Docker images: Saved 0B
+2026-12-03T01:35:32.9702599Z ********************************************************************************
+2026-12-03T01:35:32.9703177Z 
+2026-12-03T01:35:32.9728093Z ##[warning]The 'tool-cache' input is deprecated; it was renamed to 'preinstalled-runtimes'. It still works and will keep working until v3.0.0 — please rename it when convenient.
+2026-12-03T01:36:09.3507405Z 
+2026-12-03T01:36:09.3514168Z ********************************************************************************
+2026-12-03T01:36:09.3535322Z => Pre-installed runtimes: Saved 5.5GiB
+2026-12-03T01:36:09.3542127Z ********************************************************************************
+2026-12-03T01:36:09.3542528Z 
+2026-12-03T01:36:09.3851829Z                total        used        free      shared  buff/cache   available
+2026-12-03T01:36:09.3852721Z Mem:            15Gi       520Mi        13Gi        46Mi       1.5Gi        14Gi
+2026-12-03T01:36:09.3853507Z Swap:             0B          0B          0B
+2026-12-03T01:36:09.3899263Z 
+2026-12-03T01:36:09.3905899Z ********************************************************************************
+2026-12-03T01:36:09.3926039Z => Swap storage: Saved 0B
+2026-12-03T01:36:09.3933166Z ********************************************************************************
+2026-12-03T01:36:09.3933657Z 
+2026-12-03T01:36:09.4013372Z 
+2026-12-03T01:36:09.4020990Z ================================================================================
+2026-12-03T01:36:09.4022449Z AFTER CLEAN-UP:
+2026-12-03T01:36:09.4022923Z 
+2026-12-03T01:36:09.4023141Z $ dh -h /
+2026-12-03T01:36:09.4023371Z 
+2026-12-03T01:36:09.4034533Z Filesystem      Size  Used Avail Use% Mounted on
+2026-12-03T01:36:09.4035144Z /dev/root       146G   33G  113G  23% /
+2026-12-03T01:36:09.4035927Z $ dh -a /
+2026-12-03T01:36:09.4036429Z 
+2026-12-03T01:36:09.4049967Z Filesystem     1K-blocks     Used Available Use% Mounted on
+2026-12-03T01:36:09.4050684Z /dev/root      152243760 34121220 118106156  23% /
+2026-12-03T01:36:09.4051319Z $ dh -a
+2026-12-03T01:36:09.4051532Z 
+2026-12-03T01:36:09.4069882Z Filesystem     1K-blocks     Used Available Use% Mounted on
+2026-12-03T01:36:09.4070595Z /dev/root      152243760 34121220 118106156  23% /
+2026-12-03T01:36:09.4071154Z devtmpfs         8172636        0   8172636   0% /dev
+2026-12-03T01:36:09.4071717Z proc                   0        0         0    - /proc
+2026-12-03T01:36:09.4072260Z sysfs                  0        0         0    - /sys
+2026-12-03T01:36:09.4073353Z securityfs             0        0         0    - /sys/kernel/security
+2026-12-03T01:36:09.4074025Z tmpfs            8186212      172   8186040   1% /dev/shm
+2026-12-03T01:36:09.4074838Z devpts                 0        0         0    - /dev/pts
+2026-12-03T01:36:09.4075404Z tmpfs            3274488     1024   3273464   1% /run
+2026-12-03T01:36:09.4075958Z tmpfs               5120        0      5120   0% /run/lock
+2026-12-03T01:36:09.4076793Z cgroup2                0        0         0    - /sys/fs/cgroup
+2026-12-03T01:36:09.4077450Z pstore                 0        0         0    - /sys/fs/pstore
+2026-12-03T01:36:09.4078121Z efivarfs          131072       34    131034   1% /sys/firmware/efi/efivars
+2026-12-03T01:36:09.4078819Z bpf                    0        0         0    - /sys/fs/bpf
+2026-12-03T01:36:09.4079467Z systemd-1              -        -         -    - /proc/sys/fs/binfmt_misc
+2026-12-03T01:36:09.4080162Z hugetlbfs              0        0         0    - /dev/hugepages
+2026-12-03T01:36:09.4080825Z mqueue                 0        0         0    - /dev/mqueue
+2026-12-03T01:36:09.4081354Z debugfs                0        0         0    - /sys/kernel/debug
+2026-12-03T01:36:09.4082011Z tracefs                0        0         0    - /sys/kernel/tracing
+2026-12-03T01:36:09.4082567Z fusectl                0        0         0    - /sys/fs/fuse/connections
+2026-12-03T01:36:09.4082969Z configfs               0        0         0    - /sys/kernel/config
+2026-12-03T01:36:09.4083385Z ramfs                  0        0         0    - /run/credentials/systemd-sysusers.service
+2026-12-03T01:36:09.4083811Z /dev/loop0         75904    75904         0 100% /snap/core22/3129
+2026-12-03T01:36:09.4084201Z /dev/loop1        119424   119424         0 100% /snap/lxd/41283
+2026-12-03T01:36:09.4084568Z /dev/loop2         33408    33408         0 100% /snap/snapd/28332
+2026-12-03T01:36:09.4084921Z /dev/sda15        106832     6194    100638   6% /boot/efi
+2026-12-03T01:36:09.4085284Z binfmt_misc            0        0         0    - /proc/sys/fs/binfmt_misc
+2026-12-03T01:36:09.4085685Z tmpfs            3274488     1024   3273464   1% /run/snapd/ns
+2026-12-03T01:36:09.4086035Z tmpfs            1637240       12   1637228   1% /run/user/1001
+2026-12-03T01:36:09.4086614Z nsfs                   0        0         0    - /run/snapd/ns/lxd.mnt
+2026-12-03T01:36:09.4086979Z ================================================================================
+2026-12-03T01:36:09.4087205Z 
+2026-12-03T01:36:09.4087211Z 
+2026-12-03T01:36:09.4087287Z /dev/root:
+2026-12-03T01:36:09.4087397Z 
+2026-12-03T01:36:09.4093099Z ********************************************************************************
+2026-12-03T01:36:09.4113230Z => Saved 26GiB
+2026-12-03T01:36:09.4120371Z ********************************************************************************
+2026-12-03T01:36:09.4120826Z 
+2026-12-03T01:36:09.4120967Z overall:
+2026-12-03T01:36:09.4121149Z 
+2026-12-03T01:36:09.4127810Z ********************************************************************************
+2026-12-03T01:36:09.4147543Z => Saved 26GiB
+2026-12-03T01:36:09.4153733Z ********************************************************************************
+2026-12-03T01:36:09.4154167Z 
+2026-12-03T01:36:09.4171380Z ##[end-action id=__jlumbroso_free-disk-space.__run;outcome=success;conclusion=success;duration_ms=129081]

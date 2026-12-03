@@ -1,13 +1,12 @@
 name: Build K2P Firmware
 
-# 手动点按钮触发，或用 GitHub App / curl 触发
 on:
   workflow_dispatch:
     inputs:
       lede_ref:
-        description: 'coolsnowwolf/lede 的分支或 tag'
+        description: 'coolsnowwolf/lede 的分支、tag 或 commit SHA'
         required: false
-        default: 'master'
+        default: '53bb709d7b'
   push:
     branches: [ main, master ]
 
@@ -15,13 +14,12 @@ jobs:
   build:
     name: ramips/mt7621 - phicomm_k2p
     runs-on: ubuntu-22.04
-    timeout-minutes: 180
+    timeout-minutes: 240
 
     steps:
       - name: Checkout 配置
         uses: actions/checkout@v4
 
-      # OpenWrt 编译需要 20GB+，runner 只有 ~14GB，先腾空间
       - name: 释放磁盘空间
         uses: jlumbroso/free-disk-space@main
         with:
@@ -42,17 +40,24 @@ jobs:
             libncurses-dev libssl-dev \
             python3 python3-dev python3-setuptools python3-pip \
             rsync unzip zlib1g-dev file wget curl ca-certificates \
-            subversion libelf-dev time
+            subversion libelf-dev time patch
 
-      - name: 克隆 lede 源码
+      - name: 克隆 lede 源码（支持指定 commit）
         env:
-          LEDE_REF: ${{ github.event.inputs.lede_ref || 'master' }}
+          LEDE_REF: ${{ github.event.inputs.lede_ref || '53bb709d7b' }}
         run: |
-          git clone --depth=1 -b "${LEDE_REF}" https://github.com/coolsnowwolf/lede.git lede
-          cd lede
-          echo "提交: $(git rev-parse HEAD)"
-          echo "日期: $(git log -1 --format=%cd)"
+          mkdir -p lede && cd lede
+          git init -q
+          git remote add origin https://github.com/coolsnowwolf/lede.git
+          git fetch --depth=1 -q origin "${LEDE_REF}"
+          git checkout -q FETCH_HEAD
+          echo "=== 源码版本 ==="
+          git rev-parse HEAD
+          git log -1 --format='%cd  %s'
+          echo "=== 内核版本 ==="
           grep -E '^KERNEL_PATCHVER' target/linux/ramips/Makefile || true
+          echo "=== mac80211 版本 ==="
+          grep -E 'PKG_VERSION|PKG_SOURCE_VERSION' package/kernel/mac80211/Makefile | head -5 || true
 
       - name: 更新 feeds
         run: |
@@ -66,23 +71,64 @@ jobs:
           cp ../k2p.seed .config
           make defconfig
 
-          echo "===== 目标校验 ====="
+          echo "=== 目标校验 ==="
           if grep -qE 'DEVICE_phicomm_k2p=y' .config; then
-            echo "✓ 目标设备 phicomm_k2p 已选中"
+            echo "OK: 目标设备 phicomm_k2p 已选中"
           else
-            echo "✗ 目标设备未选中，终止"
+            echo "FAIL: 目标设备未选中"
             grep -i 'TARGET_ramips' .config | head -20
             exit 1
           fi
-
           echo "已选包数: $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
-          grep -E '^CONFIG_LUCI_LANG|^CONFIG_PACKAGE_luci-theme' .config || true
+          echo "=== NSS 相关选项（mt7621 应为空）==="
+          grep -E 'MAC80211_NSS' .config || echo "无 NSS 选项，符合 mt7621 预期"
 
       - name: 预下载源码包
         run: cd lede && make -j$(nproc) download
 
-      - name: 编译
+      # ---------- 阶段一：先单独编 mac80211，失败立刻暴露真错误 ----------
+      - name: 阶段一 编译 mac80211（含 toolchain/kernel）
+        run: |
+          cd lede
+          set -o pipefail
+          make -j$(nproc) package/kernel/mac80211/compile 2>&1 | tail -60
+
+      - name: 阶段一 失败诊断
+        if: failure()
+        run: |
+          cd lede
+          echo "########## mac80211 compile.txt 尾部 ##########"
+          tail -250 logs/package/kernel/mac80211/compile.txt 2>/dev/null || echo "日志文件不存在"
+          echo
+          echo "########## 补丁失败摘要 ##########"
+          grep -nE "FAILED|Patch failed|rejects|\.rej" logs/package/kernel/mac80211/compile.txt 2>/dev/null | head -40 || echo "无补丁失败记录"
+          echo
+          echo "########## 编译错误摘要 ##########"
+          grep -nE "error:|Error [0-9]|undefined reference|No such file" logs/package/kernel/mac80211/compile.txt 2>/dev/null | head -40 || echo "无编译错误记录"
+
+      - name: 阶段一 日志留档
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac80211-build-log
+          path: lede/logs/package/kernel/mac80211/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # ---------- 阶段二：完整编译 ----------
+      - name: 阶段二 完整编译
         run: cd lede && make -j$(nproc)
+
+      - name: 阶段二 失败诊断
+        if: failure()
+        run: |
+          cd lede
+          echo "########## 失败包定位 ##########"
+          grep -rlnE "Error [0-9]|error:" logs/ 2>/dev/null | head -10
+          for f in $(grep -rlnE "Error [0-9]|error:" logs/ 2>/dev/null | head -3); do
+            echo "########## $f ##########"
+            tail -120 "$f"
+          done
 
       - name: 收集产物并校验体积
         run: |
@@ -95,7 +141,7 @@ jobs:
 
           BIN=$(find out -name '*k2p*sysupgrade*.bin' | head -1)
           if [ -z "$BIN" ]; then
-            echo "✗ 未找到 sysupgrade 固件"
+            echo "::error::未找到 sysupgrade 固件"
             exit 1
           fi
           SIZE=$(stat -c%s "$BIN")
@@ -104,10 +150,10 @@ jobs:
           echo "大小: $SIZE 字节 ($(awk "BEGIN{printf \"%.2f\", $SIZE/1048576}") MB)"
           echo "上限: $LIMIT 字节 (15.38 MB)"
           if [ "$SIZE" -gt "$LIMIT" ]; then
-            echo "::error::固件超出 16MB flash 上限，刷入会失败"
+            echo "::error::固件超出 16MB flash 上限"
             exit 1
           fi
-          echo "✓ 体积合规"
+          echo "体积合规"
 
       - name: 上传固件
         uses: actions/upload-artifact@v4
